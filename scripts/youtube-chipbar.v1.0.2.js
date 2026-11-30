@@ -1,6 +1,7 @@
 /**
  * YouTube 首页顶栏标签调控 (Surge Binary Protobuf Engine)
- * Version: 1.0.1 (修复点 All 黑屏：移除冷启动强切流与 All 伪造 f3 注入，100% 原字节无损切片重排)
+ * Version: 1.0.2 (修复偶发不生效：Maasea 超时不再连累标签重排；标签栏定位增加兜底搜索；每次输出一行状态日志)
+ * 基于 1.0.1 (修复点 All 黑屏：移除冷启动强切流与 All 伪造 f3 注入，100% 原字节无损切片重排)
  * Author: Hey-sayiwanna
  *
  * 核心特性:
@@ -20,16 +21,32 @@
   const MAASEA_URL = "https://raw.githubusercontent.com/Maasea/sgmodule/master/Script/Youtube/youtube.response.js";
   const MAASEA_TTL_MS = 24 * 3600 * 1000;
 
+  const VERSION = "1.0.2";
+  const MAASEA_BUDGET_MS = 6000; // Maasea 链式去广告的最长等待；超时后仍交付标签重排结果
+  const START_TS = Date.now();
+  const STATUS = { bar: "无标签栏", maasea: "未执行" };
+
   let doneCalled = false;
   function safeDone(obj) {
     if (doneCalled) return;
     doneCalled = true;
+    try {
+      console.log("[YT-ChipBar v" + VERSION + "] 标签栏=" + STATUS.bar + " · Maasea=" + STATUS.maasea + " · " + (Date.now() - START_TS) + "ms");
+    } catch (_) {}
     REAL_DONE(obj || {});
   }
 
+  // Maasea 迟迟不返回时：不再原样放行，而是用原始响应单独做标签重排后交付（本条请求不去广告，但标签顺序照常生效）
   const safetyTimer = setTimeout(() => {
-    safeDone({});
-  }, 8500);
+    if (doneCalled) return;
+    STATUS.maasea = "超时跳过";
+    let obj = {};
+    try {
+      const res = processBrowseResponse(initialBody);
+      if (res.changed) obj = { body: res.bytes };
+    } catch (_) {}
+    safeDone(obj);
+  }, MAASEA_BUDGET_MS);
   function finish(obj) {
     clearTimeout(safetyTimer);
     safeDone(obj);
@@ -459,6 +476,84 @@
     };
   }
 
+  // -------- 兜底定位：在任意层级搜索首页标签栏 (213380311) --------
+  const CHIPBAR_TAG = encodeVarint(213380311 * 8 + 2);
+  const FALLBACK_MAX_DEPTH = 24;
+
+  function bytesIncludes(buf, needle) {
+    const nLen = needle.length;
+    const limit = buf.length - nLen;
+    for (let i = 0; i <= limit; i++) {
+      if (buf[i] !== needle[0]) continue;
+      let ok = true;
+      for (let j = 1; j < nLen; j++) {
+        if (buf[i + j] !== needle[j]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  function isHomeChipBar(barBytes) {
+    let fields;
+    try {
+      fields = parseFields(barBytes);
+    } catch (_) {
+      return false;
+    }
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (f.fn !== 1 || f.wt !== 2) continue;
+      try {
+        const chip = parseChipItem(f);
+        if (chip && chip.isNewToYou) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  // 返回从 buf 到标签栏的字段下标路径；找不到返回 null
+  function findChipBarPath(buf, depth) {
+    if (depth > FALLBACK_MAX_DEPTH || buf.length < 4) return null;
+    let fields;
+    try {
+      fields = parseFields(buf);
+    } catch (_) {
+      return null;
+    }
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (f.wt !== 2 || f.val.length < 4) continue;
+      if (f.fn === 213380311 && isHomeChipBar(f.val)) return [i];
+      if (!bytesIncludes(f.val, CHIPBAR_TAG)) continue;
+      const sub = findChipBarPath(f.val, depth + 1);
+      if (sub) return [i].concat(sub);
+    }
+    return null;
+  }
+
+  function rebuildAtPath(buf, path, leafFn) {
+    const fields = parseFields(buf);
+    const f = fields[path[0]];
+    const newVal = path.length === 1 ? leafFn(f.val) : rebuildAtPath(f.val, path.slice(1), leafFn);
+    if (!newVal) return null;
+    fields[path[0]] = { raw: encodeLenField(f.fn, newVal) };
+    return concatBytes(fields.map((x) => x.raw));
+  }
+
+  function patchChipBarAnywhere(bodyBytes) {
+    if (!bytesIncludes(bodyBytes, CHIPBAR_TAG)) return null;
+    const path = findChipBarPath(bodyBytes, 0);
+    if (!path) return null;
+    return rebuildAtPath(bodyBytes, path, (barBytes) => {
+      const res = transformChipBar(barBytes);
+      return res.modified ? res.bytes : null;
+    });
+  }
+
   function processBrowseResponse(bodyBytes) {
     let topFields;
     try {
@@ -468,6 +563,7 @@
       return { bytes: bodyBytes, changed: false };
     }
 
+    let barFound = false;
     // 定位首页首屏 SectionListRenderer (BrowseResponse.9 -> 58173949 -> 1 -> 58174010 -> 4 -> 49399797 -> 6 -> 213380311)
     const f9Idx = topFields.findIndex((f) => f.fn === 9 && f.wt === 2);
     if (f9Idx >= 0) {
@@ -495,8 +591,11 @@
                 const subMenuFields = parseFields(slrFields[subMenuIdx].val);
                 const chipBarIdx = subMenuFields.findIndex((f) => f.fn === 213380311 && f.wt === 2);
                 if (chipBarIdx >= 0) {
+                  barFound = true;
+                  STATUS.bar = "找到但无胶囊";
                   const resChip = transformChipBar(subMenuFields[chipBarIdx].val);
                   if (resChip.modified) {
+                    STATUS.bar = "已重排";
                     subMenuFields[chipBarIdx] = { raw: encodeLenField(213380311, resChip.bytes) };
                     const newSubMenuBytes = concatBytes(subMenuFields.map((x) => x.raw));
                     const updatedSlr = cleanSectionListItems(
@@ -526,6 +625,20 @@
       }
     }
 
+    // 兜底：固定路径没找到标签栏时（如 iPad 双列布局、YouTube 调整了外层结构），在整份响应里搜索首页标签栏。
+    // 只认含 New to you 胶囊的标签栏（该胶囊只在首页出现），避免误改频道页等其他页面的标签。
+    if (!barFound) {
+      try {
+        const res = patchChipBarAnywhere(bodyBytes);
+        if (res) {
+          STATUS.bar = "已重排(兜底定位)";
+          return { bytes: res, changed: true };
+        }
+      } catch (e) {
+        log("Fallback chip bar search error:", String(e));
+      }
+    }
+
     // 若是上拉加载或点击胶囊触发的续接响应 (f10.49399797)，仅清理去广告残留的空壳与重复分割线
     const f10Idx = topFields.findIndex((f) => f.fn === 10 && f.wt === 2);
     if (f10Idx >= 0) {
@@ -536,6 +649,7 @@
           const origSlc = parseFields(f10Fields[slcIdx].val);
           const cleanedSlc = cleanSectionListItems(origSlc);
           if (cleanedSlc.length !== origSlc.length) {
+            STATUS.bar = "续页(已清理空壳)";
             f10Fields[slcIdx] = { raw: encodeLenField(49399797, concatBytes(cleanedSlc.map((x) => x.raw))) };
             const newF10Raw = encodeLenField(10, concatBytes(f10Fields.map((x) => x.raw)));
             const outTop = topFields.map((tf, idx) => (idx === f10Idx ? newF10Raw : tf.raw));
@@ -605,6 +719,7 @@
         }
       }
 
+      if (STATUS.maasea === "未执行" || STATUS.maasea === "执行中") STATUS.maasea = maaseaModified ? "已处理" : "无改动";
       const { bytes, changed } = processBrowseResponse(candidateBody);
       if (changed || maaseaModified) {
         return finish({ body: bytes });
@@ -613,8 +728,10 @@
     };
 
     if (!maaseaCode) {
+      STATUS.maasea = CFG.chainMaasea ? "代码未就绪" : "已关闭";
       return afterMaasea(null);
     }
+    STATUS.maasea = "执行中";
 
     let maaseaHandled = false;
     const maaseaArg = JSON.stringify({
@@ -634,6 +751,7 @@
       }, maaseaArg);
     } catch (e) {
       log("Maasea runner error:", String(e));
+      STATUS.maasea = "出错跳过";
       if (!maaseaHandled) {
         maaseaHandled = true;
         afterMaasea(null);
