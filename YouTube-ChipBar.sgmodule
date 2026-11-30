@@ -1,0 +1,16 @@
+#!name=YouTube 首页标签调控 & 默认 New to you
+#!desc=把 New to you（全新推荐）移至第1位并与 All 互换，支持冷启动默认进入 New to you 流及精简杂项标签；内置链式调用 Maasea 去广告，请排在 Youtube (Music) Enhance 上方使用。
+#!author=Hey-sayiwanna
+#!category=YouTube增强
+#!date=2026-11-29
+#!version=1.0.0
+#!arguments=NewToYou位置:first,默认进入NewToYou:true,仅保留核心标签:false,置顶标签:Recently uploaded|最新上传,隐藏标签:Watched|已观看,隐藏末尾反馈按钮:true,隐藏左侧探索图标:false,透传Maasea去广告:true,屏蔽上传按钮:true,屏蔽选段按钮:true,屏蔽Shorts按钮:false,字幕翻译语言:off,启用调试模式:false
+#!arguments-desc=1. NewToYou位置：填 first（排第1位并与All调换位置）、second（排在All右侧第2位）或 keep（不移动）\n2. 默认进入NewToYou：[true / false] 开启后冷启动首页直接展示 New to you 视频流并高亮该标签；点击 All 可随时切回全量推荐\n3. 仅保留核心标签：[true / false] 开启后仅保留 New to you、All 与「置顶标签」，隐藏其余随机算法话题\n4. 置顶标签 / 隐藏标签：多个关键词用竖线 | 分隔（不区分大小写，填 off 关闭）\n5. 模块排序：请将本模块拖到 Youtube (Music) Enhance 上方，本模块仅接管 browse 接口并自动链式执行 Maasea 去广告，其余播放页/Shorts去广告仍由原模块处理。
+
+[Script]
+youtube.chipbar.request = type=http-request,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/browse(\?.*)?$,requires-body=1,max-size=65536,binary-body-mode=1,timeout=5,engine=webview,script-path=https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/scripts/youtube-chipbar.v1.0.0.js,argument="{\"ntyPos\":\"{{{NewToYou位置}}}\",\"defaultNty\":{{{默认进入NewToYou}}},\"coreOnly\":{{{仅保留核心标签}}},\"pinKeywords\":\"{{{置顶标签}}}\",\"hideKeywords\":\"{{{隐藏标签}}}\",\"hideFeedback\":{{{隐藏末尾反馈按钮}}},\"hideCompass\":{{{隐藏左侧探索图标}}},\"chainMaasea\":{{{透传Maasea去广告}}},\"blockUpload\":{{{屏蔽上传按钮}}},\"blockImmersive\":{{{屏蔽选段按钮}}},\"blockShorts\":{{{屏蔽Shorts按钮}}},\"captionLang\":\"{{{字幕翻译语言}}}\",\"debug\":{{{启用调试模式}}}}"
+
+youtube.chipbar.response = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/browse(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,timeout=10,engine=webview,script-path=https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/scripts/youtube-chipbar.v1.0.0.js,argument="{\"ntyPos\":\"{{{NewToYou位置}}}\",\"defaultNty\":{{{默认进入NewToYou}}},\"coreOnly\":{{{仅保留核心标签}}},\"pinKeywords\":\"{{{置顶标签}}}\",\"hideKeywords\":\"{{{隐藏标签}}}\",\"hideFeedback\":{{{隐藏末尾反馈按钮}}},\"hideCompass\":{{{隐藏左侧探索图标}}},\"chainMaasea\":{{{透传Maasea去广告}}},\"blockUpload\":{{{屏蔽上传按钮}}},\"blockImmersive\":{{{屏蔽选段按钮}}},\"blockShorts\":{{{屏蔽Shorts按钮}}},\"captionLang\":\"{{{字幕翻译语言}}}\",\"debug\":{{{启用调试模式}}}}"
+
+[MITM]
+hostname = %APPEND% youtubei.googleapis.com
