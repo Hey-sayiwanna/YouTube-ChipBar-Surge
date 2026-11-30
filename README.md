@@ -1,4 +1,21 @@
-# YouTube 首页标签调控（v1.0.2）
+# YouTube 首页标签调控（v2 · 起播加速 · 本地去广告）
+
+## 模块顺序（越靠下优先级越高）
+Surge 按模块列表从上到下生效，**最底部的优先级最高**。推荐顺序（从上到下）：
+
+1. Youtube (Music) Enhance（继续开着：搜索、Shorts、侧边栏等其它页面仍由它去广告）
+2. YouTube 自动简中双语字幕（负责字幕翻译）
+3. **YouTube 首页标签调控 v2（本模块，放最底部）**
+
+之前手动添加的「YouTube 起播加速实验」本地模块请删除，本模块已内置同样的功能并带开关。
+
+### 2026-11-30（v2）
+- **起播加速**：YouTube 主 App 的加密起播请求（`initplayback ... &ack=`，`c=IOS`，不含 YouTube Music）在本地直接回空，App 自动改走 `get_watch`，起播不再经过 Maasea 的 Cloudflare 中转（实测中转每次 1.4～5.7 秒）。参数 `起播加速` 填 `off` 即关闭。
+- **播放页本地处理**：`get_watch` / `player` 由本模块在本地删除播放器广告位、广告转化追踪，开启后台播放与画中画，删除相关推荐里的广告，并默认开启原声字幕（与双语字幕 v45 的原声轨选择算法相同）。
+- **首页去广告改为本地实现**：不再在脚本里运行 Maasea 的整份代码。删除规则与 Maasea 一致，并共用它的判定缓存 `YouTubeAdvertiseInfo`。
+- **提速原理**：全部在原始字节上直接修改，改用初始化更快的 JSC 引擎；处理时的临时内存约等于数据本身大小，避免占用 Surge 进程内存。
+- **核验**：用真实抓包数据和人工注入的各类广告，对比「v1.0.2 / 双语 v45 + Maasea」老做法与 v2 新做法，816 组输出及广告缓存完全一致；600 次随机损坏数据，全部安全放行。
+- 保留 `v1.0.2` 脚本供未更新模块的设备过渡，删除 `v1.0.1`。
 
 ### 2026-11-30（v1.0.2 修复记录）
 - **修复偶发不生效**：以前 Maasea 去广告那一步只要超时，整条首页响应就原样放行，标签顺序也跟着失效。现在 Maasea 最多等 6 秒，超时就跳过去广告，标签照样重排。
@@ -14,10 +31,16 @@
 
 | 参数名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `NewToYou位置` | `second` | `second`（推荐）：`All` 排第 1，`New to you` 紧挨着排第 2；`first`：`New to you` 排第 1，`All` 排第 2（均保持 `All` 原生字节不注入伪端点）；`keep`：不改位置 |
-| `仅保留核心标签` | `false` | 设为 `true` 时彻底清掉随机算法话题词，顶栏仅留 `All`、`New to you` 与置顶标签 |
+| `起播加速` | `IOS` | `IOS`：开启（起播不经过 Maasea 中转）；`off`：关闭（填 `IOS` 以外任何值都算关闭） |
+| `自动开启字幕` | `true` | 进入视频默认打开原声字幕（配合双语字幕模块即为双语）；`false` 为手动点 CC |
+| `本地去广告` | `true` | 首页信息流、播放器广告、相关推荐广告由本模块在本地删除，并开启后台播放与画中画；`false` 为不处理 |
+| `NewToYou位置` | `second` | `second`（推荐）：`All` 排第 1，`New to you` 紧挨着排第 2；`first`：`New to you` 排第 1，`All` 排第 2；`keep`：不改位置 |
+| `仅保留核心标签` | `false` | 设为 `true` 时只留 `All`、`New to you` 与置顶标签 |
 | `置顶标签` | `Recently uploaded\|最新上传` | 排在 `All` 与 `New to you` 之后的固定标签关键词，填 `off` 关闭 |
 | `隐藏标签` | `Watched\|已观看` | 屏蔽指定标签关键词，填 `off` 关闭 |
 | `隐藏末尾反馈按钮` | `true` | 隐藏最右侧末尾的 `Send feedback` 按钮 |
 | `隐藏左侧探索图标` | `false` | 设为 `true` 可隐藏顶栏最左侧指南针图标 |
-| `透传Maasea去广告` | `true` | 自动缓存并链式调用 [Maasea YouTube.Enhance.sgmodule](https://github.com/Maasea/sgmodule/blob/master/YouTube.Enhance.sgmodule) 处理首页去广告 |
+| `启用调试模式` | `false` | 输出更多日志 |
+
+## 致谢
+去广告判定规则参考 [Maasea/sgmodule](https://github.com/Maasea/sgmodule) 的 YouTube.Enhance；默认开启原声字幕逻辑来自 [YouTube-Bilingual-Subtitles-Surge](https://github.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge)。

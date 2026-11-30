@@ -1,14 +1,20 @@
-#!name=YouTube 首页标签调控 (New to you 置顶)
-#!desc=无损重排 YouTube 首页顶栏胶囊：默认将 New to you（全新推荐）固定在 All 右侧第2位（也可设为第1位），支持精简杂项标签并链式兼容 Maasea 去广告；与 Youtube (Music) Enhance 同开时，以「最近请求」里首页 browse 显示由本脚本处理为准。
+#!name=YouTube 首页标签调控 v2 (起播加速·本地去广告)
+#!desc=v2 提速版：起播不再经过 Maasea 中转；首页标签重排、首页/播放页去广告、后台播放、画中画、默认开启原声字幕全部在本地按字节处理（JSC 引擎）。请放在模块列表最底部。
 #!author=Hey-sayiwanna
 #!category=YouTube增强
 #!date=2026-11-30
-#!version=1.0.2
-#!arguments=NewToYou位置:second,仅保留核心标签:false,置顶标签:Recently uploaded|最新上传,隐藏标签:Watched|已观看,隐藏末尾反馈按钮:true,隐藏左侧探索图标:false,透传Maasea去广告:true,屏蔽上传按钮:true,屏蔽选段按钮:true,屏蔽Shorts按钮:false,字幕翻译语言:off,启用调试模式:false
-#!arguments-desc=1. NewToYou位置：默认 second（All 排第1、New to you 紧挨着排第2，100% 原生状态机零黑屏）；也可填 first（排第1位）或 keep（不移动）\n2. 仅保留核心标签：[true / false] 开启后仅保留 All、New to you 与「置顶标签」，彻底隐藏算法随机话题词\n3. 置顶标签 / 隐藏标签：多个关键词用竖线 | 分隔（不区分大小写，填 off 关闭）\n4. 模块排序：本模块仅接管 browse 接口并自动链式执行 Maasea 去广告；与 Enhance 同开时，打开「最近请求」里首页那条 browse，备注显示 youtube.chipbar.response 即为生效。\n5. 每次处理会在脚本日志输出一行状态（标签栏是否重排、Maasea 是否超时），排查偶发不生效时查看。
+#!version=2
+#!arguments=起播加速:IOS,自动开启字幕:true,本地去广告:true,NewToYou位置:second,仅保留核心标签:false,置顶标签:Recently uploaded|最新上传,隐藏标签:Watched|已观看,隐藏末尾反馈按钮:true,隐藏左侧探索图标:false,启用调试模式:false
+#!arguments-desc=1. 起播加速：IOS=开启（默认）；off=关闭（填 IOS 以外任何值都算关闭）。开启后起播不再经过 Maasea 的 Cloudflare 中转，由本模块在本地去广告、开后台播放与画中画。\n2. 自动开启字幕：true=进入视频默认打开原声字幕（配合双语字幕模块即为双语）；false=手动点 CC。\n3. 本地去广告：true=首页信息流、播放器广告、相关推荐广告由本模块在本地删除，并开启后台播放与画中画（规则与 Maasea 一致，共用其缓存）；false=不处理。\n4. NewToYou位置：second（All 第1、New to you 第2）/ first / keep。仅保留核心标签：true 时只留 All、New to you 与置顶标签。\n5. 置顶标签 / 隐藏标签：多个关键词用竖线 | 分隔，填 off 关闭。\n6. 模块排序：越靠下优先级越高。本模块放在最底部（在 Youtube (Music) Enhance 与双语字幕模块下面）。\n7. 每次处理在脚本日志输出一行 [YT-ChipBar v2] 状态，可在「最近请求」对应请求的备注里查看。
+
+[Map Local]
+# 起播加速：YouTube 主 App（c=IOS，不含 YouTube Music）的加密起播请求本地回空，App 自动改走 get_watch / player
+^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback\?(?=.*[?&]c={{{起播加速}}}&)(?=.*[?&]ack=) data-type=text data="" status-code=200 header="Content-Type:text/plain"
 
 [Script]
-youtube.chipbar.response = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/browse(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,timeout=10,engine=webview,script-path=https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/scripts/youtube-chipbar.v1.0.2.js,argument="{\"ntyPos\":\"{{{NewToYou位置}}}\",\"coreOnly\":{{{仅保留核心标签}}},\"pinKeywords\":\"{{{置顶标签}}}\",\"hideKeywords\":\"{{{隐藏标签}}}\",\"hideFeedback\":{{{隐藏末尾反馈按钮}}},\"hideCompass\":{{{隐藏左侧探索图标}}},\"chainMaasea\":{{{透传Maasea去广告}}},\"blockUpload\":{{{屏蔽上传按钮}}},\"blockImmersive\":{{{屏蔽选段按钮}}},\"blockShorts\":{{{屏蔽Shorts按钮}}},\"captionLang\":\"{{{字幕翻译语言}}}\",\"debug\":{{{启用调试模式}}}}"
+youtube.chipbar.response = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/browse(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,timeout=10,engine=jsc,script-path=https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/scripts/youtube-chipbar.v2.js,argument="{\"ntyPos\":\"{{{NewToYou位置}}}\",\"coreOnly\":{{{仅保留核心标签}}},\"pinKeywords\":\"{{{置顶标签}}}\",\"hideKeywords\":\"{{{隐藏标签}}}\",\"hideFeedback\":{{{隐藏末尾反馈按钮}}},\"hideCompass\":{{{隐藏左侧探索图标}}},\"adBlock\":{{{本地去广告}}},\"autoCC\":{{{自动开启字幕}}},\"debug\":{{{启用调试模式}}}}"
+youtube.chipbar.watch.request = type=http-request,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:player|get_watch)(\?.*)?$,requires-body=1,max-size=262144,binary-body-mode=1,timeout=5,engine=jsc,script-path=https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/scripts/youtube-chipbar.v2.js,argument="{\"ntyPos\":\"{{{NewToYou位置}}}\",\"coreOnly\":{{{仅保留核心标签}}},\"pinKeywords\":\"{{{置顶标签}}}\",\"hideKeywords\":\"{{{隐藏标签}}}\",\"hideFeedback\":{{{隐藏末尾反馈按钮}}},\"hideCompass\":{{{隐藏左侧探索图标}}},\"adBlock\":{{{本地去广告}}},\"autoCC\":{{{自动开启字幕}}},\"debug\":{{{启用调试模式}}}}"
+youtube.chipbar.watch.response = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:player|get_watch)(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,timeout=10,engine=jsc,script-path=https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/scripts/youtube-chipbar.v2.js,argument="{\"ntyPos\":\"{{{NewToYou位置}}}\",\"coreOnly\":{{{仅保留核心标签}}},\"pinKeywords\":\"{{{置顶标签}}}\",\"hideKeywords\":\"{{{隐藏标签}}}\",\"hideFeedback\":{{{隐藏末尾反馈按钮}}},\"hideCompass\":{{{隐藏左侧探索图标}}},\"adBlock\":{{{本地去广告}}},\"autoCC\":{{{自动开启字幕}}},\"debug\":{{{启用调试模式}}}}"
 
 [MITM]
-hostname = %APPEND% youtubei.googleapis.com
+hostname = %APPEND% youtubei.googleapis.com, *.googlevideo.com
