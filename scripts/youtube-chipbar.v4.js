@@ -1,6 +1,9 @@
 /**
- * YouTube 首页标签调控 v2 (Surge · 纯字节级 · JSC 引擎)
+ * YouTube 首页标签调控 v4 (Surge · 纯字节级 · JSC 引擎)
  * Author: Hey-sayiwanna
+ *
+ * v4：「精简起播」默认开启；修改请求后同步 Content-Length；读取 body / bodyBytes / ArrayBuffer 均可。
+ * v3 新增：「精简起播」开关（默认关闭）：get_watch 请求只要播放信息，不要推荐列表/评论，让经过脚本的数据从 1～4 MB 降到约 70 KB。
  *
  * v2 新增（目的：提速）：
  * 1. 首页 browse：标签重排（逻辑同 v1.0.2）+ 本地去广告（与 Maasea 判定规则一致，不再在脚本里运行 Maasea）。
@@ -16,7 +19,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "2";
+  const VERSION = "4";
   const START_TS = Date.now();
   const REAL_DONE = $done;
   const RAW_ARG = typeof $argument !== "undefined" ? $argument : "";
@@ -42,6 +45,7 @@
       hideCompass: false,       // 隐藏左侧探索指南针图标
       adBlock: true,            // 本地去广告（首页信息流、播放器广告、相关推荐广告）+ 后台播放 / 画中画
       autoCC: true,             // 播放页默认开启原声字幕
+      slimStart: true,          // 精简起播：get_watch 请求去掉推荐列表/评论部分
       debug: false,
     };
     if (!argStr) return cfg;
@@ -102,6 +106,7 @@
     cfg.hideCompass = toBool(obj.hideCompass, cfg.hideCompass);
     cfg.adBlock = toBool(obj.adBlock !== undefined ? obj.adBlock : obj.chainMaasea, cfg.adBlock);
     cfg.autoCC = toBool(obj.autoCC, cfg.autoCC);
+    cfg.slimStart = toBool(obj.slimStart, cfg.slimStart);
     cfg.debug = toBool(obj.debug, cfg.debug);
     return cfg;
   }
@@ -1457,7 +1462,68 @@ function patchGetWatchResponseBinary(watchBytes) {
     return changed ? ropeFlatten(ropeJoin(out)) : null;
   }
 
+  // ================= v3 精简起播：get_watch 请求去掉第 3 部分（推荐列表/评论请求） =================
+  // App 自己也会发只含 1(设备信息)+2(播放请求) 的 get_watch，服务器只回播放信息；这里把正式起播请求也变成这样。
+  // 安全条件：field 2 是带 11 位 videoId 的播放请求，field 3 也指向同一个 videoId，才去掉 field 3。
+  function stripWatchNextRequest(reqBytes) {
+    let top;
+    try {
+      top = parseFields(reqBytes);
+    } catch (_) {
+      return null;
+    }
+    const pr = top.find((f) => f.fn === 2 && f.wt === 2);
+    const nx = top.filter((f) => f.fn === 3 && f.wt === 2);
+    if (!pr || nx.length === 0) return null;
+    let vid = null;
+    let nextVid = null;
+    try {
+      const v = parseFields(pr.val).find((f) => f.fn === 2 && f.wt === 2);
+      if (v && isValidYoutubeVideoIdBytes(v.val)) vid = decodeUtf8(v.val);
+      for (const n of nx) {
+        const nv = parseFields(n.val).find((f) => f.fn === 2 && f.wt === 2);
+        if (nv) nextVid = decodeUtf8(nv.val);
+      }
+    } catch (_) {
+      return null;
+    }
+    if (!vid || vid !== nextVid) return null;
+    return concatBytes(top.filter((f) => !(f.fn === 3 && f.wt === 2)).map((f) => f.raw));
+  }
+
   // ================= 分流 =================
+  // 读取二进制 body：兼容 Uint8Array / bodyBytes / ArrayBuffer
+  function readBodyBytes(obj) {
+    if (!obj) return null;
+    const keys = ["body", "bodyBytes"];
+    for (let i = 0; i < keys.length; i++) {
+      const v = obj[keys[i]];
+      if (!v || typeof v === "string") continue;
+      if (v instanceof Uint8Array) return v;
+      if (v instanceof ArrayBuffer) return new Uint8Array(v);
+      if (typeof v === "object" && v.buffer instanceof ArrayBuffer && typeof v.byteLength === "number") {
+        return new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength);
+      }
+    }
+    return null;
+  }
+
+  // 改了请求 body 后，同步 Content-Length（Surge 手册要求请求头与实际长度一致）
+  function headersWithLength(headers, len) {
+    if (!headers || typeof headers !== "object" || Array.isArray(headers)) return null;
+    const out = {};
+    let found = false;
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase() === "content-length") {
+        out[k] = String(len);
+        found = true;
+      } else {
+        out[k] = headers[k];
+      }
+    }
+    return found ? out : null;
+  }
+
   function finish(obj, summary) {
     try {
       if (!IS_REQUEST && KIND) console.log("[YT-ChipBar v" + VERSION + "] " + KIND + " " + (summary || "未改动") + " · " + (Date.now() - START_TS) + "ms");
@@ -1467,15 +1533,31 @@ function patchGetWatchResponseBinary(watchBytes) {
 
   try {
     if (IS_REQUEST) {
-      if (!CFG.autoCC || (KIND !== "player" && KIND !== "get_watch")) return finish({});
-      const reqBody = $request.body;
-      if (!(reqBody instanceof Uint8Array) || reqBody.length === 0) return finish({});
-      const r = KIND === "get_watch" ? patchGetWatchRequestBinary(reqBody) : patchPlayerRequestBinary(reqBody);
-      return finish(r.changed ? { body: r.bytes } : {});
+      if (KIND !== "player" && KIND !== "get_watch") return finish({});
+      let reqBody = readBodyBytes($request);
+      if (!reqBody || reqBody.length === 0) return finish({});
+      let reqChanged = false;
+      if (CFG.autoCC) {
+        const r = KIND === "get_watch" ? patchGetWatchRequestBinary(reqBody) : patchPlayerRequestBinary(reqBody);
+        if (r.changed) {
+          reqBody = r.bytes;
+          reqChanged = true;
+        }
+      }
+      if (CFG.slimStart && KIND === "get_watch") {
+        const s = stripWatchNextRequest(reqBody);
+        if (s) {
+          reqBody = s;
+          reqChanged = true;
+        }
+      }
+      if (!reqChanged) return finish({});
+      const hdr = headersWithLength($request.headers, reqBody.length);
+      return finish(hdr ? { body: reqBody, headers: hdr } : { body: reqBody });
     }
 
-    const body = $response.body;
-    if (!KIND || !(body instanceof Uint8Array) || body.length === 0) return finish({});
+    const body = readBodyBytes($response);
+    if (!KIND || !body || body.length === 0) return finish({});
     const ctx = { cache: CFG.adBlock ? loadAdCache() : null, removed: 0, playerAds: 0, unlocked: false, cc: false };
     let out = null;
     let summary = "";
