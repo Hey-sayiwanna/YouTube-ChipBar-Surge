@@ -1,11 +1,8 @@
 # YouTube 首页标签调控 
 
 ## 一、致谢
-
 - 感谢 **Claude**（Anthropic）参与这个模块的分析、编写与逐项核验。 感谢 **[Maasea](https://github.com/Maasea/sgmodule)** 的 YouTube.Enhance，本模块的去广告判定规则来自它的开源脚本。
-
 ## 二、模块订阅链接
-
 在 Surge →「模块」→「安装新模块」中粘贴：
 Youtube (Music) Enhance（Maasea）：
 ```text
@@ -22,9 +19,7 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 **模块位置：同时做到去广告和双语字幕，并且起播尽量快。**
 Surge 对同一个请求只执行一个同类脚本，所以三个模块要分工，靠模块列表里的顺序决定谁接管哪些请求。
 Surge 按列表从上到下生效，**越靠下优先级越高**。
-
 三个模块同时使用时，请在 Surge 中保持以下顺序：
-
 ```text
 Youtube (Music) Enhance（Maasea，最上方）
 ↓
