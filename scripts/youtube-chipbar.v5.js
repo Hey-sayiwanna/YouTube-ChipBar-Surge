@@ -1,7 +1,9 @@
 /**
- * YouTube 首页标签调控 v3 (Surge · 纯字节级 · JSC 引擎)
+ * YouTube 首页标签调控 v5 (Surge · 纯字节级 · JSC 引擎)
  * Author: Hey-sayiwanna
  *
+ * v5：调试模式下记录精简起播诊断信息（写入 get_watch 返回数据末尾的 99999 号字段，App 会忽略）；平时行为与 v4 相同。
+ * v4：「精简起播」默认开启；修改请求后同步 Content-Length；读取 body / bodyBytes / ArrayBuffer 均可。
  * v3 新增：「精简起播」开关（默认关闭）：get_watch 请求只要播放信息，不要推荐列表/评论，让经过脚本的数据从 1～4 MB 降到约 70 KB。
  *
  * v2 新增（目的：提速）：
@@ -18,7 +20,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "3";
+  const VERSION = "5";
   const START_TS = Date.now();
   const REAL_DONE = $done;
   const RAW_ARG = typeof $argument !== "undefined" ? $argument : "";
@@ -44,7 +46,7 @@
       hideCompass: false,       // 隐藏左侧探索指南针图标
       adBlock: true,            // 本地去广告（首页信息流、播放器广告、相关推荐广告）+ 后台播放 / 画中画
       autoCC: true,             // 播放页默认开启原声字幕
-      slimStart: false,         // 精简起播：get_watch 请求去掉推荐列表/评论部分（实验）
+      slimStart: true,          // 精简起播：get_watch 请求去掉推荐列表/评论部分
       debug: false,
     };
     if (!argStr) return cfg;
@@ -1491,6 +1493,78 @@ function patchGetWatchResponseBinary(watchBytes) {
   }
 
   // ================= 分流 =================
+  // ---------- v5 调试诊断（仅「启用调试模式」=true 时生效） ----------
+  const DIAG_KEY = "yt_chipbar_diag_v5";
+  function describeValue(v) {
+    if (v === undefined) return "undefined";
+    if (v === null) return "null";
+    if (typeof v === "string") return "string(" + v.length + ")";
+    let s = Object.prototype.toString.call(v);
+    const n = typeof v.byteLength === "number" ? v.byteLength : typeof v.length === "number" ? v.length : "?";
+    s += "(" + n + ")";
+    if (v instanceof Uint8Array) s += ":U8";
+    if (v instanceof ArrayBuffer) s += ":AB";
+    return s;
+  }
+  function saveDiag(entry) {
+    try {
+      let arr = [];
+      const raw = $persistentStore.read(DIAG_KEY);
+      if (raw) arr = JSON.parse(raw) || [];
+      arr.push(entry);
+      if (arr.length > 20) arr = arr.slice(arr.length - 20);
+      $persistentStore.write(JSON.stringify(arr), DIAG_KEY);
+    } catch (_) {}
+  }
+  function findDiag(url) {
+    try {
+      const arr = JSON.parse($persistentStore.read(DIAG_KEY) || "[]");
+      for (let i = arr.length - 1; i >= 0; i--) if (arr[i].url === url) return arr[i];
+    } catch (_) {}
+    return null;
+  }
+  function appendDiagField(bytes, obj) {
+    let s = "";
+    try {
+      s = JSON.stringify(obj);
+    } catch (e) {
+      s = "diag-stringify-error";
+    }
+    return concatBytes([bytes, encodeLenField(99999, encodeUtf8(s))]);
+  }
+
+  // 读取二进制 body：兼容 Uint8Array / bodyBytes / ArrayBuffer
+  function readBodyBytes(obj) {
+    if (!obj) return null;
+    const keys = ["body", "bodyBytes"];
+    for (let i = 0; i < keys.length; i++) {
+      const v = obj[keys[i]];
+      if (!v || typeof v === "string") continue;
+      if (v instanceof Uint8Array) return v;
+      if (v instanceof ArrayBuffer) return new Uint8Array(v);
+      if (typeof v === "object" && v.buffer instanceof ArrayBuffer && typeof v.byteLength === "number") {
+        return new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength);
+      }
+    }
+    return null;
+  }
+
+  // 改了请求 body 后，同步 Content-Length（Surge 手册要求请求头与实际长度一致）
+  function headersWithLength(headers, len) {
+    if (!headers || typeof headers !== "object" || Array.isArray(headers)) return null;
+    const out = {};
+    let found = false;
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase() === "content-length") {
+        out[k] = String(len);
+        found = true;
+      } else {
+        out[k] = headers[k];
+      }
+    }
+    return found ? out : null;
+  }
+
   function finish(obj, summary) {
     try {
       if (!IS_REQUEST && KIND) console.log("[YT-ChipBar v" + VERSION + "] " + KIND + " " + (summary || "未改动") + " · " + (Date.now() - START_TS) + "ms");
@@ -1501,8 +1575,17 @@ function patchGetWatchResponseBinary(watchBytes) {
   try {
     if (IS_REQUEST) {
       if (KIND !== "player" && KIND !== "get_watch") return finish({});
-      let reqBody = $request.body;
-      if (!(reqBody instanceof Uint8Array) || reqBody.length === 0) return finish({});
+      const diag = CFG.debug
+        ? { v: VERSION, t: Date.now(), url: REQ_URL, body: describeValue($request.body), bodyBytes: describeValue($request.bodyBytes), slim: CFG.slimStart, autoCC: CFG.autoCC }
+        : null;
+      let reqBody = readBodyBytes($request);
+      if (!reqBody || reqBody.length === 0) {
+        if (diag) {
+          diag.result = "no-body";
+          saveDiag(diag);
+        }
+        return finish({});
+      }
       let reqChanged = false;
       if (CFG.autoCC) {
         const r = KIND === "get_watch" ? patchGetWatchRequestBinary(reqBody) : patchPlayerRequestBinary(reqBody);
@@ -1511,18 +1594,38 @@ function patchGetWatchResponseBinary(watchBytes) {
           reqChanged = true;
         }
       }
+      let stripped = false;
       if (CFG.slimStart && KIND === "get_watch") {
+        const inFields = (() => {
+          try {
+            return parseFields(reqBody).map((f) => f.fn);
+          } catch (_) {
+            return "parse-error";
+          }
+        })();
+        if (diag) diag.inFields = inFields;
         const s = stripWatchNextRequest(reqBody);
         if (s) {
           reqBody = s;
           reqChanged = true;
+          stripped = true;
         }
       }
-      return finish(reqChanged ? { body: reqBody } : {});
+      const hdr = reqChanged ? headersWithLength($request.headers, reqBody.length) : null;
+      if (diag) {
+        diag.stripped = stripped;
+        diag.changed = reqChanged;
+        diag.outLen = reqBody.length;
+        diag.clHeader = hdr ? "updated" : "none";
+        diag.result = reqChanged ? (hdr ? "done(body,headers)" : "done(body)") : "done({})";
+        saveDiag(diag);
+      }
+      if (!reqChanged) return finish({});
+      return finish(hdr ? { body: reqBody, headers: hdr } : { body: reqBody });
     }
 
-    const body = $response.body;
-    if (!KIND || !(body instanceof Uint8Array) || body.length === 0) return finish({});
+    const body = readBodyBytes($response);
+    if (!KIND || !body || body.length === 0) return finish({});
     const ctx = { cache: CFG.adBlock ? loadAdCache() : null, removed: 0, playerAds: 0, unlocked: false, cc: false };
     let out = null;
     let summary = "";
@@ -1554,6 +1657,15 @@ function patchGetWatchResponseBinary(watchBytes) {
     }
 
     if (ctx.cache) saveAdCache(ctx.cache);
+    if (CFG.debug && (KIND === "get_watch" || KIND === "player")) {
+      const base = out || body;
+      out = appendDiagField(base, {
+        v: VERSION,
+        resp: { body: describeValue($response.body), bodyBytes: describeValue($response.bodyBytes), len: body.length, kind: KIND },
+        req: findDiag(REQ_URL) || "未找到请求侧记录",
+        summary: summary,
+      });
+    }
     return finish(out ? { body: out } : {}, summary);
   } catch (e) {
     log("error:", String(e && e.stack ? e.stack : e));
