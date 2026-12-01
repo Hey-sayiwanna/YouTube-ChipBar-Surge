@@ -1,9 +1,8 @@
-# YouTube 首页标签调控 v7
+# YouTube 首页标签调控 
 
 ## 一、致谢
 
-- 感谢 **Claude**（Anthropic）参与这个模块的分析、编写与逐项核验。
-- 感谢 **[Maasea](https://github.com/Maasea/sgmodule)** 的 YouTube.Enhance，本模块的去广告判定规则来自它的开源脚本。
+- 感谢 **Claude**（Anthropic）参与这个模块的分析、编写与逐项核验。 感谢 **[Maasea](https://github.com/Maasea/sgmodule)** 的 YouTube.Enhance，本模块的去广告判定规则来自它的开源脚本。
 
 ## 二、模块订阅链接
 
