@@ -1,7 +1,9 @@
 /**
- * YouTube 首页标签调控 v5 (Surge · 纯字节级 · JSC 引擎)
+ * YouTube 首页标签调控 v7 (Surge · 纯字节级)
  * Author: Hey-sayiwanna
  *
+ * v7：请求脚本改用 webview 引擎（实测 JSC 引擎下 Surge 不采用请求改动）；响应脚本仍为 JSC。
+ * v6：调试模式下额外做「请求改动是否生效」测试：把 get_watch 请求的界面语言临时改为 zh-CN，并统计返回数据里的中英文标记。
  * v5：调试模式下记录精简起播诊断信息（写入 get_watch 返回数据末尾的 99999 号字段，App 会忽略）；平时行为与 v4 相同。
  * v4：「精简起播」默认开启；修改请求后同步 Content-Length；读取 body / bodyBytes / ArrayBuffer 均可。
  * v3 新增：「精简起播」开关（默认关闭）：get_watch 请求只要播放信息，不要推荐列表/评论，让经过脚本的数据从 1～4 MB 降到约 70 KB。
@@ -20,7 +22,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "5";
+  const VERSION = "7";
   const START_TS = Date.now();
   const REAL_DONE = $done;
   const RAW_ARG = typeof $argument !== "undefined" ? $argument : "";
@@ -1523,6 +1525,39 @@ function patchGetWatchResponseBinary(watchBytes) {
     } catch (_) {}
     return null;
   }
+
+  // 调试测试：把请求 context.client.hl（1.1.1）改成指定语言
+  function setClientLanguage(reqBytes, hl) {
+    const top = parseFields(reqBytes);
+    let done = false;
+    const out = top.map((f) => {
+      if (done || f.fn !== 1 || f.wt !== 2) return f.raw;
+      const ctxFields = parseFields(f.val);
+      const newCtx = ctxFields.map((c) => {
+        if (done || c.fn !== 1 || c.wt !== 2) return c.raw;
+        const cli = parseFields(c.val);
+        const newCli = cli.map((x) => {
+          if (!done && x.fn === 1 && x.wt === 2) {
+            done = true;
+            return encodeStringField(1, hl);
+          }
+          return x.raw;
+        });
+        return encodeLenField(1, concatBytes(newCli));
+      });
+      return encodeLenField(1, concatBytes(newCtx));
+    });
+    return done ? concatBytes(out) : null;
+  }
+  function countAscii(buf, word) {
+    const needle = encodeUtf8(word);
+    let n = 0;
+    outer: for (let i = 0; i + needle.length <= buf.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (buf[i + j] !== needle[j]) continue outer;
+      n++;
+    }
+    return n;
+  }
   function appendDiagField(bytes, obj) {
     let s = "";
     try {
@@ -1611,6 +1646,17 @@ function patchGetWatchResponseBinary(watchBytes) {
           stripped = true;
         }
       }
+      if (CFG.debug && KIND === "get_watch") {
+        let lang = null;
+        try {
+          lang = setClientLanguage(reqBody, "zh-CN");
+        } catch (_) {}
+        if (lang) {
+          reqBody = lang;
+          reqChanged = true;
+        }
+        if (diag) diag.hlTest = !!lang;
+      }
       const hdr = reqChanged ? headersWithLength($request.headers, reqBody.length) : null;
       if (diag) {
         diag.stripped = stripped;
@@ -1663,6 +1709,17 @@ function patchGetWatchResponseBinary(watchBytes) {
         v: VERSION,
         resp: { body: describeValue($response.body), bodyBytes: describeValue($response.bodyBytes), len: body.length, kind: KIND },
         req: findDiag(REQ_URL) || "未找到请求侧记录",
+        lang: {
+          zh: countAscii(body, "观看") + countAscii(body, "订阅") + countAscii(body, "自动生成"),
+          en: countAscii(body, "views") + countAscii(body, "Subscribe") + countAscii(body, "auto-generated"),
+        },
+        hasNext: (() => {
+          try {
+            return parseFields(body).some((f) => f.fn === 1 && f.wt === 2 && parseFields(f.val).some((c) => c.fn === 3));
+          } catch (_) {
+            return "?";
+          }
+        })(),
         summary: summary,
       });
     }
