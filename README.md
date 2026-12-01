@@ -1,14 +1,14 @@
 # YouTube 首页标签调控 
 
-## 一、致谢
+
 - 感谢 **Claude**（Anthropic）参与这个模块的分析、编写与逐项核验。 感谢 **[Maasea](https://github.com/Maasea/sgmodule)** 的 YouTube.Enhance，本模块的去广告判定规则来自它的开源脚本。
-## 二、模块订阅链接
+## 模块订阅链接
 在 Surge →「模块」→「安装新模块」中粘贴：
 YouTube 首页标签调控（本模块）：
 ```text
 https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTube-ChipBar.sgmodule
 ```
-## 三、更新日志
+## 更新日志
 
 ### 2026-12-01
 
@@ -25,16 +25,16 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 - **v1.0.1**：修复切换回 All 黑屏；New to you 默认排第 2 位。
 - **v1.0.0**：首页标签重排、置顶 / 隐藏标签、仅保留核心标签。
 
-## 四、其他模块与模块位置
+## 其他模块与模块位置
 如果还需要使用 **YouTube 双语字幕**，请将双语字幕模块放在这这两个模块的**中间**。双语字幕模块的安装、使用方法及更新请查看我的另一个专门仓库：
 ```text
 https://github.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge
 ```
-Youtube (Music) Enhance（Maasea）：
+Youtube (Music) Enhance（Maasea）去广告模块安装：
 ```text
 https://raw.githubusercontent.com/Maasea/sgmodule/master/YouTube.Enhance.sgmodule
 ```
-YouTube 自动简中双语字幕：
+YouTube 自动简中双语字幕安装：
 ```text
 https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge/main/YouTube.Bilingual.sgmodule
 ```
