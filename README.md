@@ -25,7 +25,11 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 - **v1.0.1**：修复切换回 All 黑屏；New to you 默认排第 2 位。
 - **v1.0.0**：首页标签重排、置顶 / 隐藏标签、仅保留核心标签。
 
-## 四、其他好用模块推荐与模块位置
+## 四、其他模块与模块位置
+如果还需要使用 **YouTube 双语字幕**，请将双语字幕模块放在这这两个模块的**中间**。双语字幕模块的安装、使用方法及更新请查看我的另一个专门仓库：
+```text
+https://github.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge
+```
 Youtube (Music) Enhance（Maasea）：
 ```text
 https://raw.githubusercontent.com/Maasea/sgmodule/master/YouTube.Enhance.sgmodule
@@ -34,7 +38,7 @@ YouTube 自动简中双语字幕：
 ```text
 https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge/main/YouTube.Bilingual.sgmodule
 ```
-**模块位置：三个模块一起安装可以，做到去广告和双语字幕，并且起播尽量快。**
+**模块位置：三个模块一起安装可以，做到去广告和双语字幕，并且起播快。**
 Surge 对同一个请求只执行一个同类脚本，所以三个模块要分工，靠模块列表里的顺序决定谁接管哪些请求。
 Surge 按列表从上到下生效，**越靠下优先级越高**。
 三个模块同时使用时，请在 Surge 中保持以下顺序：
