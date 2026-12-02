@@ -12,6 +12,7 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 
 ### 2026-12-02
 
+- **v9**：YouTube Music 外语歌词（日语、韩语、英语等）自动在每行下面加中文翻译；中文歌词不论简繁原样显示。
 - **v8**：修复 YouTube Music 无法播放：Music 起播也不再经过 Maasea 中转；Music 不精简起播，保持一次要全。
 
 ### 2026-12-01
