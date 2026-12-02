@@ -12,6 +12,7 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 
 ### 2026-12-02
 
+- **v10**：接管 Youtube (Music) Enhance 剩下的工作（播放页相关推荐和播放结束画面的广告、搜索广告、Shorts 广告、底栏「升级」和「+」按钮），现在只需本模块和双语字幕两个模块。
 - **v9**：YouTube Music 外语歌词（日语、韩语、英语等）自动在每行下面加中文翻译；中文歌词不论简繁原样显示。
 - **v8**：修复 YouTube Music 无法播放：Music 起播也不再经过 Maasea 中转；Music 不精简起播，保持一次要全。
 
@@ -31,27 +32,21 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 - **v1.0.0**：首页标签重排、置顶 / 隐藏标签、仅保留核心标签。
 
 ## 其他模块与模块位置
-如果还需要使用 **YouTube 双语字幕**，请将双语字幕模块放在这这两个模块的**中间**。双语字幕模块的安装、使用方法及更新请查看我的另一个专门仓库：
+如果还需要使用 **YouTube 双语字幕**，请把双语字幕模块放在本模块的**上面**。双语字幕模块的安装、使用方法及更新请查看我的另一个专门仓库：
 ```text
 https://github.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge
-```
-Youtube (Music) Enhance（Maasea）去广告模块安装：
-```text
-https://raw.githubusercontent.com/Maasea/sgmodule/master/YouTube.Enhance.sgmodule
 ```
 YouTube 自动简中双语字幕安装：
 ```text
 https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge/main/YouTube.Bilingual.sgmodule
 ```
-**模块位置：三个模块一起安装可以，做到去广告和双语字幕，并且起播快。**
-Surge 对同一个请求只执行一个同类脚本，所以三个模块要分工，靠模块列表里的顺序决定谁接管哪些请求。
+**模块位置：从 v10 起只需要两个模块，就能做到去广告和双语字幕，并且起播快；不再需要 Youtube (Music) Enhance。**
+Surge 对同一个请求只执行一个同类脚本，所以两个模块要分工，靠模块列表里的顺序决定谁接管哪些请求。
 Surge 按列表从上到下生效，**越靠下优先级越高**。
-三个模块同时使用时，请在 Surge 中保持以下顺序：
+请在 Surge 中保持以下顺序：
 ```text
-Youtube (Music) Enhance（Maasea，最上方）
-↓
-YouTube 自动简中双语字幕
+YouTube 自动简中双语字幕（上方）
 ↓
 YouTube 首页标签调控（本模块，最下方）
 ```
-本模块放最下方，首页和播放页的请求就由它处理；字幕翻译仍由双语字幕模块处理，其它页面仍由 Enhance 处理，三者互不冲突。
+本模块放最下方，首页、播放页、搜索、Shorts 和底栏的请求由它处理；字幕翻译由双语字幕模块处理，两者互不冲突。
