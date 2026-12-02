@@ -12,6 +12,7 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 
 ### 2026-12-02
 
+- **v11**：修复下拉刷新首页后，顶部标签栏不按设置排列（不再是 All、New to you、Recently uploaded 这几个）。
 - **v10**：接管 Youtube (Music) Enhance 剩下的工作（播放页相关推荐和播放结束画面的广告、搜索广告、Shorts 广告、底栏「升级」和「+」按钮），现在只需本模块和双语字幕两个模块。
 - **v9**：YouTube Music 外语歌词（日语、韩语、英语等）自动在每行下面加中文翻译；中文歌词不论简繁原样显示。
 - **v8**：修复 YouTube Music 无法播放：Music 起播也不再经过 Maasea 中转；Music 不精简起播，保持一次要全。

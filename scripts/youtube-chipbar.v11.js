@@ -1,7 +1,10 @@
 /**
- * YouTube 首页标签调控 v7 (Surge · 纯字节级)
+ * YouTube 首页标签调控 v11 (Surge · 纯字节级)
  * Author: Hey-sayiwanna
  *
+ * v11：首页标签栏里「New to you」被单独放进 12 号字段时（下拉刷新后常见）也照设置重排。
+ * v10：接管 Youtube (Music) Enhance 剩下的页面：next（相关推荐 + 播放结束画面广告）、search、guide（底栏「升级」「+」「选段」）、Shorts 连播广告。
+ * v8：YouTube Music 起播不走中转、不精简起播。
  * v7：请求脚本改用 webview 引擎（实测 JSC 引擎下 Surge 不采用请求改动）；响应脚本仍为 JSC。
  * v6：调试模式下额外做「请求改动是否生效」测试：把 get_watch 请求的界面语言临时改为 zh-CN，并统计返回数据里的中英文标记。
  * v5：调试模式下记录精简起播诊断信息（写入 get_watch 返回数据末尾的 99999 号字段，App 会忽略）；平时行为与 v4 相同。
@@ -22,19 +25,17 @@
 (() => {
   "use strict";
 
-  const VERSION = "8";
+  const VERSION = "11";
   const START_TS = Date.now();
   const REAL_DONE = $done;
   const RAW_ARG = typeof $argument !== "undefined" ? $argument : "";
   const IS_REQUEST = typeof $response === "undefined";
   const REQ_URL = (typeof $request !== "undefined" && $request && $request.url) || "";
-  const KIND = /\/youtubei\/v1\/browse(?:\?|$)/.test(REQ_URL)
-    ? "browse"
-    : /\/youtubei\/v1\/get_watch(?:\?|$)/.test(REQ_URL)
-      ? "get_watch"
-      : /\/youtubei\/v1\/player(?:\?|$)/.test(REQ_URL)
-        ? "player"
-        : "";
+  const KIND = (() => {
+    const m = /\/youtubei\/v1\/(browse|get_watch|player|next|search|guide|reel\/reel_watch_sequence)(?:\?|$)/.exec(REQ_URL);
+    if (!m) return "";
+    return m[1] === "reel/reel_watch_sequence" ? "reel" : m[1];
+  })();
   // YouTube Music（User-Agent 含 youtubemusic）：不精简起播。Music 不会另外补拉推荐 / 队列数据，起播请求要保持完整。
   const IS_MUSIC = (() => {
     try {
@@ -57,6 +58,9 @@
       adBlock: true,            // 本地去广告（首页信息流、播放器广告、相关推荐广告）+ 后台播放 / 画中画
       autoCC: true,             // 播放页默认开启原声字幕
       slimStart: true,          // 精简起播：get_watch 请求去掉推荐列表/评论部分
+      blockUpload: true,        // 底栏：隐藏上传（+）按钮（同 Maasea 默认）
+      blockImmersive: true,     // YouTube Music 底栏：隐藏「选段」
+      blockShorts: false,       // 底栏：隐藏 Shorts
       debug: false,
     };
     if (!argStr) return cfg;
@@ -118,6 +122,9 @@
     cfg.adBlock = toBool(obj.adBlock !== undefined ? obj.adBlock : obj.chainMaasea, cfg.adBlock);
     cfg.autoCC = toBool(obj.autoCC, cfg.autoCC);
     cfg.slimStart = toBool(obj.slimStart, cfg.slimStart);
+    cfg.blockUpload = toBool(obj.blockUpload, cfg.blockUpload);
+    cfg.blockImmersive = toBool(obj.blockImmersive, cfg.blockImmersive);
+    cfg.blockShorts = toBool(obj.blockShorts, cfg.blockShorts);
     cfg.debug = toBool(obj.debug, cfg.debug);
     return cfg;
   }
@@ -418,8 +425,40 @@ function parseFields(buf) {
     };
   }
 
+  // v11：刷新后「New to you」可能单独放在标签栏 12 -> 362185493 -> 1 里
+  function anchoredNewToYou(cbFields) {
+    for (let i = 0; i < cbFields.length; i++) {
+      const f = cbFields[i];
+      if (f.fn !== 12 || f.wt !== 2) continue;
+      try {
+        const wrap = parseFields(f.val).find((x) => x.fn === 362185493 && x.wt === 2);
+        if (!wrap) continue;
+        const items = parseFields(wrap.val).filter((x) => x.fn === 1 && x.wt === 2);
+        for (let j = 0; j < items.length; j++) {
+          const chip = parseChipItem(items[j]);
+          if (chip && chip.isNewToYou) return { index: i, chip };
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   function transformChipBar(chipbarBytes) {
     const cbFields = parseFields(chipbarBytes);
+    // 主列表里没有 New to you、而 12 号字段里有：挪进主列表（12 号字段整条去掉），之后统一排序
+    let anchored = null;
+    if (CFG.ntyPos !== "keep") {
+      const hasMainNty = cbFields.some((f) => {
+        if (f.fn !== 1 || f.wt !== 2) return false;
+        try {
+          const c = parseChipItem(f);
+          return !!(c && c.isNewToYou);
+        } catch (_) {
+          return false;
+        }
+      });
+      if (!hasMainNty) anchored = anchoredNewToYou(cbFields);
+    }
     const leadingItems = [];
     const chips = [];
     const trailingItems = [];
@@ -428,6 +467,7 @@ function parseFields(buf) {
 
     for (let i = 0; i < cbFields.length; i++) {
       const f = cbFields[i];
+      if (anchored && i === anchored.index) continue;
       if (f.fn !== 1 || f.wt !== 2) {
         tailMetaFields.push(f.raw);
         continue;
@@ -450,6 +490,7 @@ function parseFields(buf) {
       }
     }
 
+    if (anchored) chips.push(anchored.chip);
     if (chips.length === 0) {
       return { modified: false, bytes: chipbarBytes };
     }
@@ -554,6 +595,10 @@ function parseFields(buf) {
         if (chip && chip.isNewToYou) return true;
       } catch (_) {}
     }
+    // v11：刷新后的首页标签栏，New to you 在 12 号字段里
+    try {
+      if (anchoredNewToYou(fields)) return true;
+    } catch (_) {}
     return false;
   }
 
@@ -1502,6 +1547,103 @@ function patchGetWatchResponseBinary(watchBytes) {
     return concatBytes(top.filter((f) => !(f.fn === 3 && f.wt === 2)).map((f) => f.raw));
   }
 
+  // ================= v10：接管 Maasea Enhance 的其余页面（next / search / guide / Shorts） =================
+  // 搜索结果：Search.4 = Content（与首页相同），Search.7 = 续页命令 { 50195462 ItemSection, 49399797 SectionList }
+  FEED_SCHEMA.Search = { 4: "Content", 7: "SearchCommand" };
+  FEED_SCHEMA.SearchCommand = { 50195462: "ItemSection", 49399797: "SectionList" };
+  // 播放结束画面（Next.14）：78882851 → 3 → 29209665 → 2 条目；手机上这里也夹着「Sponsored」卡片（Maasea 不处理这一块）
+  FEED_SCHEMA.Next[14] = "EndScreen";
+  FEED_SCHEMA.EndScreen = { 78882851: "EndScreenRenderer" };
+  FEED_SCHEMA.EndScreenRenderer = { 3: "EndScreenList" };
+  FEED_SCHEMA.EndScreenList = { 29209665: "EndScreenSection" };
+  FEED_SCHEMA.EndScreenSection = { 2: "#ITEMS" };
+
+  // 逐层改写：只改 fnSet 里的长度字段，edit 返回新字节 / null（不变）/ false（整条删除）
+  function rewriteFields(buf, fnSet, edit) {
+    let fields;
+    try {
+      fields = parseFields(buf);
+    } catch (_) {
+      return null;
+    }
+    let changed = false;
+    const out = [];
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (f.wt === 2 && fnSet[f.fn]) {
+        const r = edit(f.val);
+        if (r === false) {
+          changed = true;
+          continue;
+        }
+        if (r) {
+          out.push(encodeLenField(f.fn, r));
+          changed = true;
+          continue;
+        }
+      }
+      out.push(f.raw);
+    }
+    return changed ? concatBytes(out) : null;
+  }
+  function firstLen(buf, fn) {
+    try {
+      const f = parseFields(buf).find((x) => x.fn === fn && x.wt === 2);
+      return f ? f.val : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // 底栏（guide）：Guide{4 labelItems, 6 iconItems} → Item.117866661 guideSectionRenderer → 1 rendererItems
+  // rendererItem 的 browseId：先看 iconRender(318370163)，再看 labelRender(117501096)，与 Maasea $i 一致
+  function guideItemBrowseId(item) {
+    const r = firstLen(item, 318370163) || firstLen(item, 117501096);
+    const id = r ? firstLen(r, 1) : null;
+    return id ? decodeUtf8(id) : null;
+  }
+  function processGuide(buf, ctx) {
+    const block = { SPunlimited: true };
+    if (CFG.blockUpload) block.FEuploads = true;
+    if (CFG.blockImmersive) block.FEmusic_immersive = true;
+    if (CFG.blockShorts) block.FEshorts = true;
+    return rewriteFields(buf, { 4: 1, 6: 1 }, (item) =>
+      rewriteFields(item, { 117866661: 1 }, (section) =>
+        rewriteFields(section, { 1: 1 }, (ri) => {
+          const id = guideItemBrowseId(ri);
+          if (id && block[id]) {
+            ctx.guideRemoved = (ctx.guideRemoved || 0) + 1;
+            return false;
+          }
+          return null;
+        })
+      )
+    );
+  }
+
+  // Shorts 连播（reel_watch_sequence）：Shorts.2 entries → 1 command → 139608561 reelWatchEndpoint → 16 adClientParams → 1 isAd
+  function isReelAd(entry) {
+    const cmd = firstLen(entry, 1);
+    const ep = cmd ? firstLen(cmd, 139608561) : null;
+    const ad = ep ? firstLen(ep, 16) : null;
+    if (!ad) return false;
+    try {
+      const f = parseFields(ad).find((x) => x.fn === 1 && x.wt === 0);
+      return !!(f && f.val);
+    } catch (_) {
+      return false;
+    }
+  }
+  function processReel(buf, ctx) {
+    return rewriteFields(buf, { 2: 1 }, (entry) => {
+      if (isReelAd(entry)) {
+        ctx.removed++;
+        return false;
+      }
+      return null;
+    });
+  }
+
   // ================= 分流 =================
   // ---------- v5 调试诊断（仅「启用调试模式」=true 时生效） ----------
   const DIAG_KEY = "yt_chipbar_diag_v5";
@@ -1701,6 +1843,18 @@ function patchGetWatchResponseBinary(watchBytes) {
       }
       out = changed ? b : null;
       summary = "标签栏=" + STATUS.bar + " · 信息流广告=" + (CFG.adBlock ? "删除" + ctx.removed + "条" : "关闭");
+    } else if (KIND === "next" || KIND === "search") {
+      if (CFG.adBlock) {
+        const f = filterFeedMsg(body, KIND === "next" ? "Next" : "Search", ctx, 0);
+        if (f) out = ropeFlatten(f);
+      }
+      summary = (KIND === "next" ? "相关推荐" : "搜索结果") + "广告=" + (CFG.adBlock ? "删除" + ctx.removed + "条" : "关闭");
+    } else if (KIND === "guide") {
+      out = processGuide(body, ctx);
+      summary = "底栏隐藏=" + (ctx.guideRemoved || 0) + "项";
+    } else if (KIND === "reel") {
+      if (CFG.adBlock) out = processReel(body, ctx);
+      summary = "Shorts 广告=" + (CFG.adBlock ? "删除" + ctx.removed + "条" : "关闭");
     } else {
       out = KIND === "get_watch" ? processWatch(body, ctx) : processPlayer(body, ctx);
       summary =
