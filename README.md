@@ -10,6 +10,10 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 ```
 ## 更新日志
 
+### 2026-12-02
+
+- **v8**：修复 YouTube Music 无法播放：Music 起播也不再经过 Maasea 中转；Music 不精简起播，保持一次要全。
+
 ### 2026-12-01
 
 - **v7**：起播请求脚本改用 webview 引擎，让精简起播的请求改动真正生效。结论是：Surge 只在 webview 引擎下才接受请求脚本的改动。
