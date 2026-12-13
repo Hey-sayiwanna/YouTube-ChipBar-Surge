@@ -4,7 +4,7 @@
 - 感谢 **Claude**（Anthropic）参与这个模块的分析、编写与逐项核验。 感谢 **[Maasea](https://github.com/Maasea/sgmodule)** 的 YouTube.Enhance，本模块的去广告判定规则来自它的开源脚本。
 ## 模块订阅链接
 在 Surge →「模块」→「安装新模块」中粘贴：
-YouTube 首页标签调控（本模块）：
+HeyYouTubeChipBar！（本模块）：
 ```text
 https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTube-ChipBar.sgmodule
 ```
@@ -46,8 +46,8 @@ Surge 对同一个请求只执行一个同类脚本，所以两个模块要分�
 Surge 按列表从上到下生效，**越靠下优先级越高**。
 请在 Surge 中保持以下顺序：
 ```text
-YouTube 自动简中双语字幕（上方）
+HeyYouTube双语字幕！（上方）
 ↓
-YouTube 首页标签调控（本模块，最下方）
+HeyYouTubeChipBar！（本模块，最下方）
 ```
 本模块放最下方，首页、播放页、搜索、Shorts 和底栏的请求由它处理；字幕翻译由双语字幕模块处理，两者互不冲突。

@@ -1,4 +1,4 @@
-#!name=YouTube 首页标签调控 v11 (起播加速·本地去广告)
+#!name=HeyYouTubeChipBar！
 #!desc=v11：修复下拉刷新后首页标签栏不按设置排列；v10：接管 Youtube (Music) Enhance 剩下的工作（播放页相关推荐与播放结束画面广告、搜索广告、Shorts 广告、底栏「升级」「+」按钮），只需本模块 + 双语字幕两个模块；v9：YouTube Music 外语歌词加中文翻译；起播不经过 Maasea 中转；首页标签重排、去广告、后台播放、画中画、默认开启原声字幕全部在本地处理。请放在模块列表最底部。
 #!author=Hey-sayiwanna
 #!category=YouTube增强
