@@ -10,6 +10,10 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 ```
 ## 更新日志
 
+### 2026-12-17
+
+- **v12**：并入「YouTube 首页去广告」模块（YouTube-ADBlock-on-Feed v9）。首页信息流再按广告特征扫一遍，删掉漏网的 Sponsored 广告卡片（以前漏掉的 Trip.com、Temu、IKEA 这类都能删掉），那个模块可以关掉了。
+
 ### 2026-12-02
 
 - **v11**：修复下拉刷新首页后，顶部标签栏不按设置排列。
@@ -41,7 +45,7 @@ YouTube 自动简中双语字幕安装：
 ```text
 https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-Bilingual-Subtitles-Surge/main/YouTube.Bilingual.sgmodule
 ```
-**模块位置：从 v10 起只需要两个模块，就能做到去广告和双语字幕，并且起播快；不再需要 Youtube (Music) Enhance。**
+**模块位置：从 v10 起只需要两个模块，就能做到去广告和双语字幕，并且起播快；不再需要 Youtube (Music) Enhance。从 v12 起也不再需要「YouTube 首页去广告」模块。**
 Surge 对同一个请求只执行一个同类脚本，所以两个模块要分工，靠模块列表里的顺序决定谁接管哪些请求。
 Surge 按列表从上到下生效，**越靠下优先级越高**。
 请在 Surge 中保持以下顺序：
