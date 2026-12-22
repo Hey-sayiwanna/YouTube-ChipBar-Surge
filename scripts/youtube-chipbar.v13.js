@@ -3,6 +3,8 @@
  * Author: Hey-sayiwanna
  *
  * v11：首页标签栏里「New to you」被单独放进 12 号字段时（下拉刷新后常见）也照设置重排。
+ * v13：首页去广告提速：找广告特征改用原生字符串搜索（规则和 v12 一样），3MB 的首页不再多等 2 秒多。
+ * v12：并入 YouTube-ADBlock-on-Feed v9：首页再按广告特征（aboutthisad / pagead / doubleclick）删一遍漏网的 Sponsored 卡片。
  * v10：接管 Youtube (Music) Enhance 剩下的页面：next（相关推荐 + 播放结束画面广告）、search、guide（底栏「升级」「+」「选段」）、Shorts 连播广告。
  * v8：YouTube Music 起播不走中转、不精简起播。
  * v7：请求脚本改用 webview 引擎（实测 JSC 引擎下 Surge 不采用请求改动）；响应脚本仍为 JSC。
@@ -25,7 +27,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "11";
+  const VERSION = "13";
   const START_TS = Date.now();
   const REAL_DONE = $done;
   const RAW_ARG = typeof $argument !== "undefined" ? $argument : "";
@@ -1644,6 +1646,129 @@ function patchGetWatchResponseBinary(watchBytes) {
     });
   }
 
+  // ================= 首页 Sponsored 广告补丁（并入自 YouTube-ADBlock-on-Feed v9） =================
+  // 在 browse 返回里动态找到 49399797 信息流容器（前 8 层），按广告特征
+  // （aboutthisad / pagead / doubleclick）删除整张广告卡片、广告空壳和紧跟的分隔线。
+  // v12 额外保护：一个条目里有 3 个以上不同视频的缩略图，说明是整组正常视频，不删。
+  // v13 提速：先用原生字符串搜索一次找出所有特征的位置，之后只查位置，不再逐字节反复扫；判断规则不变。
+  const FEEDAD = (() => {
+    const TARGET = 49399797;
+    const MAX_SEARCH_DEPTH = 8;
+    function ascii(s) { const o = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i) & 255; return o; }
+    const aboutBytes = ascii("www.youtube.com/aboutthisad");
+    const oldBytes = ["googleadservices.com/pagead/aclk", "www.youtube.com/pagead/adview", "www.youtube.com/pagead/interaction"].map(ascii);
+    const broadBytes = ["www.youtube.com/pagead/", "googleads.g.doubleclick.net/pagead/", "yt3.ggpht.com/proxy"].map(ascii);
+    const tinyLayoutBytes = ascii("video_display_button_group_layout.eml-fe");
+    const prominenceBytes = ascii("home_vertical_feed_prominence_group_key");
+    const dividerBytes = ascii("cell_divider.eml-fe");
+    const normalThumbBytes = ascii("i.ytimg.com/vi/");
+    function readVarint(a, i, end) { let v = 0, shift = 0; while (i < end && shift < 56) { const c = a[i++]; v += (c & 127) * Math.pow(2, shift); if (c < 128) return [v, i]; shift += 7; } throw new Error("bad varint"); }
+    function varintBytes(v) { const r = []; while (v >= 128) { r.push((v % 128) | 128); v = Math.floor(v / 128); } r.push(v); return new Uint8Array(r); }
+    // 特征 -> 在整段数据里出现的位置（升序）
+    const NEEDLES = [aboutBytes].concat(oldBytes, broadBytes, [tinyLayoutBytes, prominenceBytes, dividerBytes, normalThumbBytes]);
+    const NEEDLE_TEXT = NEEDLES.map((n) => String.fromCharCode.apply(null, n));
+    const MARKERS = [aboutBytes].concat(oldBytes, broadBytes, [tinyLayoutBytes]);
+    const WINDOW = 65536, CHUNK = 8192, OVERLAP = 64;
+    let POS = [];
+    function buildIndex(a) {
+      POS = NEEDLES.map(() => []);
+      for (let w = 0; w < a.length; w += WINDOW) {
+        const end = Math.min(a.length, w + WINDOW + OVERLAP);
+        let t = "";
+        for (let c = w; c < end; c += CHUNK) t += String.fromCharCode.apply(null, a.subarray(c, Math.min(end, c + CHUNK)));
+        for (let k = 0; k < NEEDLE_TEXT.length; k++) {
+          let i = t.indexOf(NEEDLE_TEXT[k]);
+          while (i >= 0 && i < WINDOW) { POS[k].push(w + i); i = t.indexOf(NEEDLE_TEXT[k], i + 1); }
+        }
+      }
+    }
+    function indexOfRange(a, s, e, n, from) {
+      const start = from === undefined ? s : from, p = POS[NEEDLES.indexOf(n)];
+      let lo = 0, hi = p.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (p[m] < start) lo = m + 1; else hi = m; }
+      return lo < p.length && p[lo] + n.length <= e ? p[lo] : -1;
+    }
+    function containsRange(a, s, e, n) { return indexOfRange(a, s, e, n) >= 0; }
+    // 没有任何广告特征的分支不可能被改动，不用往里拆
+    function hasMarker(a, s, e) { for (const n of MARKERS) if (containsRange(a, s, e, n)) return true; return false; }
+    function distinctVideos(a, s, e, limit) {
+      const seen = {};
+      let n = 0, p = s;
+      while (n < limit) {
+        const i = indexOfRange(a, s, e, normalThumbBytes, p);
+        if (i < 0) break;
+        let id = "";
+        for (let k = i + normalThumbBytes.length; k < e && k < i + normalThumbBytes.length + 11; k++) id += String.fromCharCode(a[k]);
+        if (!seen[id]) { seen[id] = 1; n++; }
+        p = i + normalThumbBytes.length;
+      }
+      return n;
+    }
+    function adEvidence(a, s, e) {
+      if (containsRange(a, s, e, aboutBytes)) return { ad: true };
+      let hits = 0;
+      for (const n of oldBytes) if (containsRange(a, s, e, n)) hits++;
+      for (const n of broadBytes) if (containsRange(a, s, e, n)) hits++;
+      return { ad: hits >= 2 };
+    }
+    function parseFieldsAt(a, s, e) {
+      const f = []; let i = s;
+      try {
+        while (i < e) {
+          const fs = i, kv = readVarint(a, i, e), key = kv[0], ke = kv[1], no = Math.floor(key / 8), wt = key & 7;
+          if (!no || [0, 1, 2, 5].indexOf(wt) < 0) return null;
+          let ps = ke, pe, fe;
+          if (wt === 0) { const q = readVarint(a, ke, e); pe = fe = q[1]; }
+          else if (wt === 1) pe = fe = ke + 8;
+          else if (wt === 5) pe = fe = ke + 4;
+          else { const q = readVarint(a, ke, e); ps = q[1]; pe = ps + q[0]; fe = pe; }
+          if (fe > e) return null;
+          f.push({ no, wt, start: fs, keyEnd: ke, ps, pe, end: fe });
+          i = fe;
+        }
+        return i === e ? f : null;
+      } catch (_) { return null; }
+    }
+    const rangeSeg = (s, e) => ({ s, e }), bytesSeg = (b) => ({ b }), segLen = (x) => (x.b ? x.b.length : x.e - x.s);
+    function totalLen(s) { let n = 0; for (const x of s) n += segLen(x); return n; }
+    function emit(a, segs, len) { const o = new Uint8Array(len); let p = 0; for (const x of segs) { if (x.b) { o.set(x.b, p); p += x.b.length; } else { o.set(a.subarray(x.s, x.e), p); p += x.e - x.s; } } return o; }
+    function isShell(a, x) { const z = x.pe - x.ps; if (x.no !== 1 || z > 8192 || containsRange(a, x.ps, x.pe, normalThumbBytes)) return false; return containsRange(a, x.ps, x.pe, tinyLayoutBytes) && containsRange(a, x.ps, x.pe, prominenceBytes); }
+    function rewriteFeedContainer(a, s, e) {
+      const f = parseFieldsAt(a, s, e); if (!f) return null;
+      const drop = {}; let ads = 0, shells = 0, dividers = 0;
+      for (let i = 0; i < f.length; i++) {
+        const x = f[i]; if (x.wt !== 2) continue;
+        if ((x.no === 1 || x.no === 32) && adEvidence(a, x.ps, x.pe).ad && distinctVideos(a, x.ps, x.pe, 3) < 3) { drop[i] = true; ads++; continue; }
+        if (isShell(a, x)) { drop[i] = true; shells++; }
+      }
+      for (let i = 0; i < f.length; i++) { if (drop[i]) continue; const x = f[i]; if (x.wt === 2 && x.no === 1 && x.pe - x.ps <= 3000 && containsRange(a, x.ps, x.pe, dividerBytes) && drop[i - 1]) { drop[i] = true; dividers++; } }
+      if (!ads && !shells) return { changed: false, segs: [rangeSeg(s, e)], len: e - s, ads: 0, shells: 0, dividers: 0 };
+      const segs = []; for (let i = 0; i < f.length; i++) if (!drop[i]) segs.push(rangeSeg(f[i].start, f[i].end));
+      return { changed: true, segs, len: totalLen(segs), ads, shells, dividers };
+    }
+    function rewriteSearch(a, s, e, d) {
+      const f = parseFieldsAt(a, s, e); if (!f) return null;
+      let changed = false, ads = 0, shells = 0, dividers = 0; const segs = [];
+      for (const x of f) {
+        let child = null;
+        if (x.wt === 2 && x.no === TARGET && hasMarker(a, x.ps, x.pe)) child = rewriteFeedContainer(a, x.ps, x.pe);
+        else if (x.wt === 2 && d < MAX_SEARCH_DEPTH && x.pe - x.ps > 2 && hasMarker(a, x.ps, x.pe)) child = rewriteSearch(a, x.ps, x.pe, d + 1);
+        if (child && child.changed) { segs.push(rangeSeg(x.start, x.keyEnd), bytesSeg(varintBytes(child.len)), ...child.segs); changed = true; ads += child.ads; shells += child.shells; dividers += child.dividers; }
+        else segs.push(rangeSeg(x.start, x.end));
+      }
+      return { changed, segs, len: totalLen(segs), ads, shells, dividers };
+    }
+    return function stripSponsoredFeed(bytes) {
+      buildIndex(bytes);
+      // 快速路径：整段数据里一个广告特征都没有，直接跳过
+      if (!containsRange(bytes, 0, bytes.length, aboutBytes) && !containsRange(bytes, 0, bytes.length, broadBytes[0]) && !containsRange(bytes, 0, bytes.length, broadBytes[1]) && !containsRange(bytes, 0, bytes.length, tinyLayoutBytes)) return null;
+      const plan = rewriteSearch(bytes, 0, bytes.length, 0);
+      if (!plan || !plan.changed) return null;
+      return { bytes: emit(bytes, plan.segs, plan.len), ads: plan.ads, shells: plan.shells };
+    };
+  })();
+
+
   // ================= 分流 =================
   // ---------- v5 调试诊断（仅「启用调试模式」=true 时生效） ----------
   const DIAG_KEY = "yt_chipbar_diag_v5";
@@ -1834,6 +1959,20 @@ function patchGetWatchResponseBinary(watchBytes) {
         if (f) {
           b = ropeFlatten(f);
           changed = true;
+        }
+      }
+      if (CFG.adBlock) {
+        // v12：再按广告特征扫一遍（并入 YouTube-ADBlock-on-Feed v9），删掉漏网的 Sponsored 卡片
+        try {
+          const s = FEEDAD(b);
+          if (s) {
+            b = s.bytes;
+            changed = true;
+            ctx.removed += s.ads;
+            ctx.feedShells = s.shells;
+          }
+        } catch (e) {
+          log("feed ad patch error:", String(e));
         }
       }
       const r = processBrowseResponse(b);
