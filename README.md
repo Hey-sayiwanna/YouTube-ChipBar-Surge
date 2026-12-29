@@ -10,6 +10,10 @@ https://raw.githubusercontent.com/Hey-sayiwanna/YouTube-ChipBar-Surge/main/YouTu
 ```
 ## 更新日志
 
+### 2026-12-29
+
+- **v14**：修复 YouTube 20.50.9 无 `ack` 参数的 `initplayback` 预热请求漏网报 `400` 的问题，统一收归本地 0ms 返回空响应。
+
 ### 2026-12-22
 
 - **v13**：修复 v12 让首页变慢（大的首页要多等两秒多），去广告效果不变。
